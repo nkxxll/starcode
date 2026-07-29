@@ -3,6 +3,7 @@ const datastar = @import("datastar.zig");
 const std = @import("std");
 const Io = std.Io;
 const log = std.log;
+const html = starcode.html_utils;
 
 const PORT = 8080;
 const MESSAGE = "Hello, world!";
@@ -87,38 +88,29 @@ fn handleRequest(
     try request.respond("not found", .{ .status = .not_found });
 }
 
-fn escape(arena: std.mem.Allocator, text: []const u8) ![]u8 {
-    var escaped = std.Io.Writer.Allocating.init(arena);
-    for (text) |character| {
-        switch (character) {
-            '&' => try escaped.writer.writeAll("&amp;"),
-            '<' => try escaped.writer.writeAll("&lt;"),
-            '>' => try escaped.writer.writeAll("&gt;"),
-            '"' => try escaped.writer.writeAll("&quot;"),
-            '\'' => try escaped.writer.writeAll("&#39;"),
-            else => try escaped.writer.writeByte(character),
-        }
-    }
-    return escaped.written();
-}
-
 fn handleSearch(arena: std.mem.Allocator, request: *std.http.Server.Request) !void {
     const Signals = struct { search: []const u8 = "" };
     const signals = try datastar.readSignals(Signals, arena, request);
 
-    const escaped_input = try escape(arena, signals.search);
-
-    const body = try std.fmt.allocPrint(
-        arena,
-        \\<div id="search-results" class="empty">
-        \\  <strong>
-        \\    Search received.
-        \\  </strong>
-        \\  Search value: <span>{s}</span>
-        \\</div>
-    ,
-        .{escaped_input},
-    );
+    const children = [_]html.Node{
+        .{ .element = .{
+            .tag = .strong,
+            .children = &.{.{ .text = "Search received." }},
+        } },
+        .{ .text = "Search value: " },
+        .{ .element = .{
+            .tag = .span,
+            .children = &.{.{ .text = signals.search }},
+        } },
+    };
+    const body = try html.HtmlWriter.init(arena).to_html(.{ .element = .{
+        .tag = .div,
+        .attributes = &.{
+            .{ .name = "id", .value = "search-results" },
+            .{ .name = "class", .value = "empty" },
+        },
+        .children = &children,
+    } });
 
     try request.respond(body, .{
         .extra_headers = &.{
@@ -169,9 +161,12 @@ fn streamHello(
 
     for (0..app_context.message.len) |i| {
         const msg = app_context.message[0 .. i + 1];
-        const block = try datastar.patchElementsFmt(arena,
-            \\<div id="message">{s}</div>
-        , .{msg}, .{});
+        const message_element = try html.HtmlWriter.init(arena).to_html(.{ .element = .{
+            .tag = .div,
+            .attributes = &.{.{ .name = "id", .value = "message" }},
+            .children = &.{.{ .text = msg }},
+        } });
+        const block = try datastar.patchElements(arena, message_element, .{});
         std.debug.print("\r{s}\x1b[K", .{msg});
         try body.writer.writeAll(block);
         try body.writer.flush(); // drain body buffer → http_protocol_output

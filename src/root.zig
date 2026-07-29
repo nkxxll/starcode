@@ -2,6 +2,11 @@
 const std = @import("std");
 const Io = std.Io;
 
+pub const code_snippet_manager = @import("code_snippet_manager.zig");
+pub const CodeSnippet = code_snippet_manager.CodeSnippet;
+pub const CodeSnippetManager = code_snippet_manager.CodeSnippetManager;
+pub const html_utils = @import("html_utils.zig");
+
 /// This is a documentation comment to explain the `printAnotherMessage` function below.
 ///
 /// Accepting an `Io.Writer` instance is a handy way to write reusable code.
