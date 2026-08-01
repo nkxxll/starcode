@@ -4,6 +4,8 @@ const std = @import("std");
 const Io = std.Io;
 const log = std.log;
 const html = starcode.html_utils;
+const Allocator = std.mem.Allocator;
+const Template = @import("templating.zig").Template;
 
 const PORT = 8080;
 const MESSAGE = "Hello, world!";
@@ -81,7 +83,11 @@ fn handleRequest(
     const target = request.head.target;
     const path = if (std.mem.indexOfScalar(u8, target, '?')) |i| target[0..i] else target;
 
-    if (std.mem.eql(u8, path, "/")) return serveIndex(request);
+    if (std.mem.eql(u8, path, "/")) return serveIndex(arena, request);
+    if (std.mem.eql(u8, path, "/add")) {
+        if (request.head.method == .POST) return handleAdd(arena, request);
+        return serveAdd(request);
+    }
     if (std.mem.eql(u8, path, "/hello")) return serveHello(request);
     if (std.mem.eql(u8, path, "/search")) return handleSearch(arena, request);
     if (std.mem.eql(u8, path, "/hello-world")) return streamHello(arena, app_context, request);
@@ -120,8 +126,50 @@ fn handleSearch(arena: std.mem.Allocator, request: *std.http.Server.Request) !vo
     });
 }
 
-fn serveIndex(request: *std.http.Server.Request) !void {
-    try request.respond(@embedFile("html/index.html"), .{
+fn handleAdd(arena: std.mem.Allocator, request: *std.http.Server.Request) !void {
+    const Signals = struct {
+        title: []const u8 = "",
+        code: []const u8 = "",
+    };
+    const signals = try datastar.readSignals(Signals, arena, request);
+    const message = if (signals.title.len == 0 or signals.code.len == 0)
+        "Add a title and some code before saving."
+    else
+        "Snippet captured. It is ready to be added to your collection.";
+
+    const status_class = if (signals.title.len == 0 or signals.code.len == 0) "status error" else "status success";
+    const children = [_]html.Node{.{ .text = message }};
+    const status = try html.HtmlWriter.init(arena).to_html(.{ .element = .{
+        .tag = .div,
+        .attributes = &.{
+            .{ .name = "id", .value = "form-status" },
+            .{ .name = "class", .value = status_class },
+            .{ .name = "role", .value = "status" },
+        },
+        .children = &children,
+    } });
+
+    try request.respond(status, .{
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/html; charset=UTF-8" },
+            .{ .name = "datastar-selector", .value = "#form-status" },
+        },
+    });
+}
+
+fn serveIndex(allocator: Allocator, request: *std.http.Server.Request) !void {
+    const template = Template.init("html/index.html");
+    const index = try template.render(allocator, .{ .search = "<div>here should be a search list</div>" });
+    defer allocator.free(index);
+    try request.respond(index, .{
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/html; charset=UTF-8" },
+        },
+    });
+}
+
+fn serveAdd(request: *std.http.Server.Request) !void {
+    try request.respond(@embedFile("html/add.html"), .{
         .extra_headers = &.{
             .{ .name = "content-type", .value = "text/html; charset=UTF-8" },
         },
